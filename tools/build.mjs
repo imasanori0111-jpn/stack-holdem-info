@@ -116,20 +116,33 @@ function storeLd(list, name) {
 }
 
 // 都道府県ごとのページ(/stores/osaka/ など)。「大阪 ポーカー 初心者」のような検索向け
-// 店の少ない県のページは、検索に出さない(2026-12-03。Search Console で「クロール済み - インデックス未登録」になり、
-// AdSense の審査でも「有用性の低いコンテンツ」と言われたため)。ページは残し、全国の一覧(/stores/)からは今までどおり行ける。
-// 店が増えて THIN_PREF 以上になれば、自動で検索に出る
-const THIN_PREF = 5;
+// 県ごとの独自の文(data/pref-notes.json。2026-12-03)。Search Console で店の少ない県のページが「クロール済み - インデックス未登録」になり、
+// AdSense の審査でも「有用性の低いコンテンツ」と言われたため、県ごとに「お店のある街」「行くときのひとこと」「エリアごとの店数」「近くの県」を足した。
+// 文のない県のページだけ、検索に出さない(noindex・サイトマップにも入れない)
+const PREF_NOTES = JSON.parse(readFileSync(join(ROOT, "data/pref-notes.json"), "utf8"));
 
 function prefPage(pref, list, byPref, checked) {
   const short = prefShort(pref);
   const cities = [...new Set(list.map((s) => s.city).filter(Boolean))];
   const others = Object.keys(PREF_SLUG).filter((p) => byPref.has(p) && p !== pref).map((p) => `<a href="../${PREF_SLUG[p]}/">${prefShort(p)}(${byPref.get(p).length})</a>`).join("");
+  const pn = PREF_NOTES[pref];
+  const areas = new Map();
+  for (const s of list) { const k = [s.city, s.area].filter(Boolean).join(" ") || "そのほか"; areas.set(k, (areas.get(k) || 0) + 1); }
+  const near = (pn?.near || []).filter((p) => byPref.has(p));
+  const about = pn ? `
+<section class="sec"><h2>${esc(short)}でポーカーを遊べる街</h2>
+<p>${esc(pn.area)}</p>
+<h3>エリアごとのお店の数</h3>
+<ul>${[...areas].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "ja")).map(([k, n]) => `<li>${esc(k)}: ${n}店</li>`).join("")}</ul>
+<h3>行くときのひとこと</h3>
+<p>${esc(pn.tip)}</p>
+${near.length ? `<h3>${esc(short)}から行きやすい近くの県</h3>
+<ul>${near.map((p) => `<li><a href="../${PREF_SLUG[p]}/">${esc(p)}のお店(${byPref.get(p).length}店)</a></li>`).join("")}</ul>` : ""}</section>` : "";
   const body = `
 <div class="note blue">${esc(checked)} にまとめた情報です。閉店・移転・店名の変更をしていることもあるので、お出かけの前に必ず各店の公式情報で営業日・料金をご確認ください。</div>
 <section class="sec"><h2>${esc(pref)}のお店(${list.length}店)</h2>
 <p>${esc(cities.slice(0, 8).join("・"))}${cities.length > 8 ? " など" : ""}にあるお店です。はじめての方は「はじめてです」と伝えれば、ルールから教えてくれるお店も多くあります。</p>
-<ul class="stores">${list.map(storeCard).join("")}</ul></section>
+<ul class="stores">${list.map(storeCard).join("")}</ul></section>${about}
 <section class="sec"><h2>はじめて行く前に</h2>
 <ul><li><a href="../../beginner/">ポーカー初心者ガイド</a>: 何から覚えればいいか</li><li><a href="../../rules/hands/">ポーカーの役の一覧と強さ</a>: これだけ覚えれば遊べる</li><li><a href="../../guide/">アミューズメントカジノの遊び方</a>: 入店の流れ・料金・マナー</li></ul>
 <div class="note">アミューズメントカジノは、チップを現金や景品に換えない「遊び」の場です。<a href="../#policy">掲載の基準</a>を満たすお店だけを載せています。</div></section>
@@ -141,7 +154,7 @@ function prefPage(pref, list, byPref, checked) {
     eng: "STORES", h1: `${short}のアミューズメントカジノ・ポーカー店`,
     lead: `${esc(pref)}で、テキサスホールデムを本物のテーブルで遊べるお店をまとめました。`,
     body, jsonld: storeLd(list, `${pref}のアミューズメントカジノ`), ctaTitle: "お店に行く前に、オンラインで練習。",
-    noindex: list.length < THIN_PREF,
+    noindex: !pn,
   };
 }
 
