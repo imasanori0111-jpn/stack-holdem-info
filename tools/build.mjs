@@ -22,7 +22,7 @@ export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&a
 
 const href = (key, R = "../") => (key === "stack-holdem" ? `${R}#modes` : key === "top" ? R : `${R}${key}/`);
 
-function layout({ key, path = `${key}/`, title, desc, eng, h1, lead, toc = [], body, jsonld, crumbs = [], ctaTitle }) {
+function layout({ key, path = `${key}/`, title, desc, eng, h1, lead, toc = [], body, jsonld, crumbs = [], ctaTitle, noindex = false }) {
   const url = `${SITE}/${path}`;
   const R = "../".repeat(path.split("/").filter(Boolean).length);
   const nav = NAV.map(([k, label]) => `<a href="${href(k, R)}"${k === key ? ' aria-current="page"' : ""}>${label}</a>`).join("");
@@ -39,7 +39,7 @@ function layout({ key, path = `${key}/`, title, desc, eng, h1, lead, toc = [], b
 <meta name="theme-color" content="#0b101b">
 <title>${esc(title)} | スタックホールデム</title>
 <meta name="description" content="${esc(desc)}">
-<link rel="canonical" href="${url}">
+<link rel="canonical" href="${url}">${noindex ? '\n<meta name="robots" content="noindex,follow">' : ""}
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="STACK HOLDEM">
 <meta property="og:locale" content="ja_JP">
@@ -116,6 +116,11 @@ function storeLd(list, name) {
 }
 
 // 都道府県ごとのページ(/stores/osaka/ など)。「大阪 ポーカー 初心者」のような検索向け
+// 店の少ない県のページは、検索に出さない(2026-12-03。Search Console で「クロール済み - インデックス未登録」になり、
+// AdSense の審査でも「有用性の低いコンテンツ」と言われたため)。ページは残し、全国の一覧(/stores/)からは今までどおり行ける。
+// 店が増えて THIN_PREF 以上になれば、自動で検索に出る
+const THIN_PREF = 5;
+
 function prefPage(pref, list, byPref, checked) {
   const short = prefShort(pref);
   const cities = [...new Set(list.map((s) => s.city).filter(Boolean))];
@@ -136,6 +141,7 @@ function prefPage(pref, list, byPref, checked) {
     eng: "STORES", h1: `${short}のアミューズメントカジノ・ポーカー店`,
     lead: `${esc(pref)}で、テキサスホールデムを本物のテーブルで遊べるお店をまとめました。`,
     body, jsonld: storeLd(list, `${pref}のアミューズメントカジノ`), ctaTitle: "お店に行く前に、オンラインで練習。",
+    noindex: list.length < THIN_PREF,
   };
 }
 
@@ -249,7 +255,9 @@ function main() {
   for (const s of data.stores) (byPref.get(s.pref) || byPref.set(s.pref, []).get(s.pref)).push(s);
   for (const [pref, list] of byPref) {
     list.sort((a, b) => (a.city + a.name).localeCompare(b.city + b.name, "ja"));
-    urls.push(write(prefPage(pref, list, byPref, data.checked)));
+    const page = prefPage(pref, list, byPref, data.checked);
+    const path = write(page);
+    if (!page.noindex) urls.push(path); // 検索に出さないページは、サイトマップにも入れない
   }
   console.log("wrote", urls.length - 1, "pages");
   const today = new Date().toISOString().slice(0, 10);
